@@ -1,5 +1,5 @@
 // Forbrug service worker: network-first app shell so the app opens offline and updates when online.
-const VERSION = "forbrug-546909bf6204";
+const VERSION = "forbrug-6adb719b0d6b";
 const ASSETS = ["./", "index.html", "core.js", "pwa.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {

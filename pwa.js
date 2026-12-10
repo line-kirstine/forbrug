@@ -19,14 +19,14 @@
       const { result, mutated } = C.route(st, method, path, body || {});
       if (mutated) { persist(st); notify(load()); requestSync(800); }
       return clone(result);
-    } catch (e) { throw new Error(e.message || "Noget gik galt"); }
+    } catch (e) { throw new Error(e.message || "Something went wrong"); }
   };
 
   function friendly(e) {
     const m = String(e && e.message || e);
-    if (/401/.test(m)) return "Adgangsnøglen virker ikke længere. Lav en ny og indsæt den her.";
-    if (/403|404/.test(m)) return "Nøglen har ikke adgang til repoet. Tjek at den giver adgang til " + cfg().repo + ".";
-    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Ingen forbindelse lige nu. Dine ændringer gemmes og sendes senere.";
+    if (/401/.test(m)) return "The access token no longer works. Create a new one and paste it here.";
+    if (/403|404/.test(m)) return "The token has no access to the repo. Check that it grants access to " + cfg().repo + ".";
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "No connection right now. Your changes are saved and sent later.";
     return m;
   }
 
@@ -57,20 +57,20 @@
   // ---- Sync button + dialog ----
   const $ = (id) => document.getElementById(id);
   const ico = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-  const time = (iso) => new Date(iso).toLocaleString("da-DK", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const time = (iso) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
   function statusText() {
     const c = cfg();
-    if (!c.token) return { icon: "cloud-off", short: "Ikke forbundet", long: "Ikke forbundet. Dine data gemmes kun på denne telefon, indtil du indsætter en adgangsnøgle." };
-    if (busy) return { icon: "sync", short: "Synkroniserer", long: "Synkroniserer…" };
-    if (c.lastErr) return { icon: "cloud-off", short: "Fejl i synkronisering", long: c.lastErr };
-    if (c.lastOk) return { icon: "cloud", short: "Synkroniseret", long: "Synkroniseret med din Mac " + time(c.lastOk) + "." };
-    return { icon: "cloud", short: "Forbundet", long: "Forbundet. Synkroniserer snart." };
+    if (!c.token) return { icon: "cloud-off", short: "Not connected", long: "Not connected. Your data is only saved on this phone until you paste an access token." };
+    if (busy) return { icon: "sync", short: "Syncing", long: "Syncing…" };
+    if (c.lastErr) return { icon: "cloud-off", short: "Sync error", long: c.lastErr };
+    if (c.lastOk) return { icon: "cloud", short: "Synced", long: "Synced with your Mac " + time(c.lastOk) + "." };
+    return { icon: "cloud", short: "Connected", long: "Connected. Syncing soon." };
   }
 
   function paint() {
     const s = statusText(), btn = $("syncBtn");
-    if (btn) { btn.innerHTML = ico(s.icon); btn.setAttribute("aria-label", "Synkronisering: " + s.short); btn.title = s.short; }
+    if (btn) { btn.innerHTML = ico(s.icon); btn.setAttribute("aria-label", "Sync: " + s.short); btn.title = s.short; }
     const st = $("syncStatus");
     if (st) st.textContent = s.long;
     const has = !!cfg().token;
@@ -84,15 +84,15 @@
     document.body.insertAdjacentHTML("beforeend", `
 <dialog id="syncDlg" aria-labelledby="syncTitle">
   <form id="syncForm" autocomplete="off">
-    <div class="dlg-head"><h2 id="syncTitle">Synkronisering</h2><button type="button" class="ghost" id="syncClose" aria-label="Luk">${ico("close")}</button></div>
+    <div class="dlg-head"><h2 id="syncTitle">Sync</h2><button type="button" class="ghost" id="syncClose" aria-label="Close">${ico("close")}</button></div>
     <p class="note" id="syncStatus" role="status"></p>
-    <label class="f">Adgangsnøgle fra GitHub<input id="syncToken" type="password" placeholder="github_pat_…" autocapitalize="off" spellcheck="false"></label>
-    <p class="small muted" style="margin:0">Lav nøglen på <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>: vælg kun repoet <strong id="syncRepoName"></strong> og giv <em>Contents: Read and write</em>.</p>
-    <details><summary class="small muted">Avanceret</summary><label class="f" style="margin-top:8px">Repo<input id="syncRepo" autocapitalize="off" spellcheck="false"></label></details>
+    <label class="f">GitHub access token<input id="syncToken" type="password" placeholder="github_pat_…" autocapitalize="off" spellcheck="false"></label>
+    <p class="small muted" style="margin:0">Create the token at <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>; select only the repo <strong id="syncRepoName"></strong> and grant <em>Contents: Read and write</em>.</p>
+    <details><summary class="small muted">Advanced</summary><label class="f" style="margin-top:8px">Repo<input id="syncRepo" autocapitalize="off" spellcheck="false"></label></details>
     <div class="err" id="syncErr" role="alert"></div>
-    <button class="btn brand" type="submit" style="min-height:48px">Gem og synkronisér</button>
-    <button class="btn" type="button" id="syncNow" style="min-height:48px">${ico("sync")} Synkronisér nu</button>
-    <button class="btn" type="button" id="syncForget" style="min-height:48px">Fjern forbindelse</button>
+    <button class="btn brand" type="submit" style="min-height:48px">Save and sync</button>
+    <button class="btn" type="button" id="syncNow" style="min-height:48px">${ico("sync")} Sync now</button>
+    <button class="btn" type="button" id="syncForget" style="min-height:48px">Disconnect</button>
   </form>
 </dialog>`);
     const open = () => { $("syncToken").value = ""; $("syncRepo").value = cfg().repo; $("syncRepoName").textContent = cfg().repo; $("syncErr").textContent = ""; paint(); $("syncDlg").showModal(); };
@@ -102,7 +102,7 @@
     $("syncForm").onsubmit = async (e) => {
       e.preventDefault();
       const token = $("syncToken").value.trim(), repo = $("syncRepo").value.trim() || DEFAULT_REPO;
-      if (!token && !cfg().token) { $("syncErr").textContent = "Indsæt din adgangsnøgle først."; return; }
+      if (!token && !cfg().token) { $("syncErr").textContent = "Paste your access token first."; return; }
       setCfg({ repo, ...(token ? { token } : {}), lastErr: null });
       $("syncToken").value = "";
       await requestSync(0);
@@ -110,7 +110,7 @@
       if (!cfg().lastErr) $("syncDlg").close();
     };
     $("syncNow").onclick = () => requestSync(0);
-    $("syncForget").onclick = () => { if (confirm("Fjern forbindelsen? Dine data bliver på telefonen.")) { setCfg({ token: null, lastOk: null, lastErr: null }); paint(); } };
+    $("syncForget").onclick = () => { if (confirm("Disconnect? Your data stays on this phone.")) { setCfg({ token: null, lastOk: null, lastErr: null }); paint(); } };
     paint();
     if (!cfg().token) open();
   }

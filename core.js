@@ -2,11 +2,11 @@
 // Forbrug core — pure state logic shared by the desktop extension and the phone app (build-pwa.mjs).
 // Must stay free of Node/browser-specific imports.
 
-const WHO = ["mig", "boern", "os"];
-const WHO_LABEL = { mig: "Mig selv", boern: "Børnene", os: "Mig & min mand" };
+const WHO = ["charlie", "nelson"];
+const WHO_LABEL = { charlie: "Charlie", nelson: "Nelson" };
 const DEFAULT_CARDS = ["Visa/Dankort", "Mastercard", "Klarna"];
 const DEFAULT_CHILD_BENEFIT = { next: "2027-01-20", everyMonths: 3 };
-const BALANCE_WHO = ["mig", "boern"];
+const BALANCE_WHO = WHO;
 
 // Fields that are merged "last write wins" using st.ts[key].
 const LWW_FIELDS = ["cards", "childBenefit", ...WHO.map((w) => "budget:" + w), ...BALANCE_WHO.map((w) => "balance:" + w)];
@@ -21,6 +21,7 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 const sortKeys = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
 const byCreated = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id));
+const onlyWho = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => WHO.includes(k)));
 const uniqSorted = (xs) => [...new Set(xs.map(String))].sort();
 
 function emptyState() {
@@ -38,11 +39,11 @@ function normalize(d) {
     for (const [k, v] of Object.entries(obj(d.ts))) if (LWW_FIELDS.includes(k) && Number.isFinite(v)) ts[k] = v;
     return {
         version: 2,
-        purchases: arr(d.purchases).filter((p) => p && p.id && !dp.has(p.id)).sort(byCreated),
+        purchases: arr(d.purchases).filter((p) => p && p.id && !dp.has(p.id) && WHO.includes(p.who)).sort(byCreated),
         cards: cards.length ? cards : [...DEFAULT_CARDS],
-        budgets: sortKeys(obj(d.budgets)),
-        sales: arr(d.sales).filter((s) => s && s.id && !ds.has(s.id)).sort(byCreated),
-        balances: sortKeys(obj(d.balances)),
+        budgets: sortKeys(onlyWho(obj(d.budgets))),
+        sales: arr(d.sales).filter((s) => s && s.id && !ds.has(s.id) && WHO.includes(s.who)).sort(byCreated),
+        balances: sortKeys(onlyWho(obj(d.balances))),
         childBenefit: d.childBenefit && d.childBenefit.next ? d.childBenefit : { ...DEFAULT_CHILD_BENEFIT },
         deleted,
         ts: sortKeys(ts),
@@ -98,25 +99,32 @@ function merge(a, b) {
     return normalize(out);
 }
 
+// Danish input: "1.299,50" → 1299.5, but a lone dot with 1–2 decimals ("129.95") is a decimal point.
+function toNumber(a) {
+    if (typeof a === "number") return a;
+    const t = String(a).replace(/\s|kr\.?/gi, "").replace("−", "-");
+    if (/^-?\d+\.\d{1,2}$/.test(t)) return Number(t);
+    return Number(t.replace(/\./g, "").replace(",", "."));
+}
+
 function parseAmount(a) {
-    const n = typeof a === "number" ? a : Number(String(a).replace(/\s|kr\.?/gi, "").replace(/\./g, "").replace(",", "."));
-    if (!Number.isFinite(n) || n <= 0) throw new FbError("invalid_input", "Beløb skal være et tal over 0");
+    const n = toNumber(a);
+    if (!Number.isFinite(n) || n <= 0) throw new FbError("invalid_input", "Amount must be a number above 0");
     return Math.round(n * 100) / 100;
 }
 
 function parseSigned(a) {
-    const n = typeof a === "number" ? a : Number(String(a).replace(/\s|kr\.?/gi, "").replace(/\./g, "").replace(",", ".").replace("−", "-"));
-    if (!Number.isFinite(n)) throw new FbError("invalid_input", "Saldo skal være et tal");
+    const n = toNumber(a);
+    if (!Number.isFinite(n)) throw new FbError("invalid_input", "Balance must be a number");
     return Math.round(n * 100) / 100;
 }
 
 function normWho(w) {
     const s = String(w || "").toLowerCase();
     if (WHO.includes(s)) return s;
-    if (/b(ø|oe)rn|kid/.test(s)) return "boern";
-    if (/mand|os|vi|begge|fælles|husband/.test(s)) return "os";
-    if (/mig|selv|me/.test(s)) return "mig";
-    throw new FbError("invalid_input", `Ukendt "hvem": ${w}. Brug mig, boern eller os`);
+    if (/charl/.test(s)) return "charlie";
+    if (/nels/.test(s)) return "nelson";
+    throw new FbError("invalid_input", `Unknown "who": ${w}. Use charlie or nelson`);
 }
 
 const validDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : today());
@@ -125,7 +133,7 @@ const validDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : today());
 
 function addPurchase(st, input) {
     const card = String(input.card || "").trim();
-    if (!card) throw new FbError("invalid_input", "Vælg et kort");
+    if (!card) throw new FbError("invalid_input", "Choose a card");
     if (!st.cards.some((c) => c.toLowerCase() === card.toLowerCase())) { st.cards = [...st.cards, card]; touch(st, "cards"); }
     const p = {
         id: crypto.randomUUID(),
@@ -141,7 +149,7 @@ function addPurchase(st, input) {
 }
 
 function deletePurchase(st, id) {
-    if (!st.purchases.some((p) => p.id === id)) throw new FbError("not_found", "Købet findes ikke");
+    if (!st.purchases.some((p) => p.id === id)) throw new FbError("not_found", "Purchase not found");
     st.purchases = st.purchases.filter((p) => p.id !== id);
     st.deleted.purchases.push(id);
     return { deleted: id };
@@ -153,7 +161,7 @@ function addSale(st, input) {
         date: validDate(input.date),
         amount: parseAmount(input.amount),
         what: String(input.what || "").trim(),
-        who: "mig",
+        who: normWho(input.who),
         createdAt: new Date().toISOString(),
     };
     st.sales.push(s);
@@ -161,7 +169,7 @@ function addSale(st, input) {
 }
 
 function deleteSale(st, id) {
-    if (!st.sales.some((s) => s.id === id)) throw new FbError("not_found", "Salget findes ikke");
+    if (!st.sales.some((s) => s.id === id)) throw new FbError("not_found", "Sale not found");
     st.sales = st.sales.filter((s) => s.id !== id);
     st.deleted.sales.push(id);
     return { deleted: id };
@@ -169,7 +177,7 @@ function deleteSale(st, id) {
 
 function setBalance(st, { who, amount }) {
     const w = normWho(who);
-    if (!BALANCE_WHO.includes(w)) throw new FbError("invalid_input", "Saldo kan kun sættes for mig eller boern");
+    if (!BALANCE_WHO.includes(w)) throw new FbError("invalid_input", "Balance can only be set for charlie or nelson");
     st.balances[w] = { amount: parseSigned(amount), at: new Date().toISOString() };
     touch(st, "balance:" + w);
     return balancesNow(st);
@@ -192,14 +200,14 @@ function setCards(st, cards) {
 
 // ---- Read-only ----
 
-// Saldo = sidst indtastede beløb − køb registreret efter + salg registreret efter (kun mig).
+// Saldo = sidst indtastede beløb − køb registreret efter + salg registreret efter.
 function balancesNow(st) {
     const out = {};
     for (const w of BALANCE_WHO) {
         const b = st.balances[w];
         if (!b) { out[WHO_LABEL[w]] = null; continue; }
         const spent = st.purchases.filter((p) => p.who === w && p.createdAt > b.at).reduce((s, p) => s + p.amount, 0);
-        const sold = w === "mig" ? st.sales.filter((s) => s.createdAt > b.at).reduce((s, x) => s + x.amount, 0) : 0;
+        const sold = st.sales.filter((s) => s.who === w && s.createdAt > b.at).reduce((s, x) => s + x.amount, 0);
         out[WHO_LABEL[w]] = { now: Math.round((b.amount - spent + sold) * 100) / 100, lastEntered: b.amount, updatedAt: b.at };
     }
     return out;
@@ -210,7 +218,7 @@ function summary(st, month) {
     const list = st.purchases.filter((p) => p.date.startsWith(m));
     const sales = st.sales.filter((s) => s.date.startsWith(m));
     const out = { month: m, total: 0, byWho: {}, byCard: {}, purchases: list, sales, salesTotal: sales.reduce((s, x) => s + x.amount, 0), balances: balancesNow(st), childBenefit: st.childBenefit };
-    for (const w of WHO) out.byWho[WHO_LABEL[w]] = { total: 0, budget: st.budgets[w] ?? null, byCard: {} };
+    for (const w of WHO) out.byWho[WHO_LABEL[w]] = { total: 0, budget: st.budgets[w] ?? null, byCard: {}, sold: sales.filter((s) => s.who === w).reduce((s, x) => s + x.amount, 0) };
     for (const p of list) {
         const g = out.byWho[WHO_LABEL[p.who]];
         g.total += p.amount;
@@ -245,7 +253,7 @@ async function ghGet({ token, repo, path = "data.json" }) {
         cache: "no-store",
     });
     if (r.status === 404) return null;
-    if (!r.ok) throw new FbError("sync_failed", `GitHub svarede ${r.status}`);
+    if (!r.ok) throw new FbError("sync_failed", `GitHub responded ${r.status}`);
     const j = await r.json();
     return { sha: j.sha, state: JSON.parse(b64decode(j.content)) };
 }
@@ -257,7 +265,7 @@ async function ghPut({ token, repo, path = "data.json" }, state, sha, who) {
         body: JSON.stringify({ message: `Opdatér forbrug (${who})`, content: b64encode(JSON.stringify(normalize(state), null, 1)), ...(sha ? { sha } : {}) }),
     });
     if (r.status === 409 || r.status === 422) return false; // someone else wrote first — retry
-    if (!r.ok) throw new FbError("sync_failed", `GitHub svarede ${r.status}`);
+    if (!r.ok) throw new FbError("sync_failed", `GitHub responded ${r.status}`);
     return true;
 }
 
@@ -271,7 +279,7 @@ async function syncOnce(cfg, { readLocal, writeLocal, who }) {
         if (remote && fingerprint(merged) === fingerprint(remote.state)) return merged;
         if (await ghPut(cfg, merged, remote && remote.sha, who)) return merged;
     }
-    throw new FbError("sync_failed", "Kunne ikke synkronisere — prøv igen");
+    throw new FbError("sync_failed", "Could not sync — try again");
 }
 
 window.ForbrugCore = { WHO, WHO_LABEL, DEFAULT_CARDS, DEFAULT_CHILD_BENEFIT, BALANCE_WHO, LWW_FIELDS, FbError, today, emptyState, normalize, fingerprint, touch, merge, parseAmount, parseSigned, normWho, addPurchase, deletePurchase, addSale, deleteSale, setBalance, setBudget, setCards, balancesNow, summary, route, ghGet, ghPut, syncOnce };
